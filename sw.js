@@ -1,6 +1,6 @@
 // Service worker: keeps the app itself available offline.
 // Bump VERSION on every release so phones fetch the new files.
-const VERSION = 'galley-0.2.0';
+const VERSION = 'galley-0.3.0';
 const SHELL = [
   './', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest',
   'vendor/barcode.js', 'vendor/zxing_reader.wasm',

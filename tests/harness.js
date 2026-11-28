@@ -140,5 +140,22 @@ expect('inventory item shape', pen && pen.label === 'Barilla Penne 500 g' && typ
 expect('inventory sorted by label', r.items.every((x, i, arr) => i === 0 || arr[i - 1].label.localeCompare(x.label) <= 0));
 const milk = r.items.find(x => x.code === 'MILK');
 expect('inventory lockers split', milk && milk.lockers.join('|') === 'Saloon seat|Floor', milk);
+// set (Stock tab correction)
+const pr2 = ctx.findRow_(items, '0012345678905');
+items.getRange(pr2, 6).setValue(10); items.getRange(pr2, 7).setValue(0);
+r = call({ action: 'set', code: '0012345678905', count: 7 });
+expect('set corrects count', r.ok && r.onHand === 7 && items.getRange(pr2, 6).getValue() === 7 && /10 → 7/.test(r.message), r);
+expect('set logged as stocktake -3', sheets.Log.data.some(row => row[3] === 'stocktake' && row[4] === -3 && row[7] === 'manual correction'));
+r = call({ action: 'set', code: '0012345678905', count: 0 });
+expect('set to 0 allowed', r.ok && r.onHand === 0, r);
+r = call({ action: 'set', code: '0012345678905', count: -2 });
+expect('negative rejected', !r.ok && items.getRange(pr2, 6).getValue() === 0, r);
+r = call({ action: 'set', code: '0012345678905', count: '' });
+expect('blank rejected', !r.ok, r);
+r = call({ action: 'set', code: '0012345678905', count: 0 });
+expect('no-op not logged', /already 0/.test(r.message), r);
+const nRows = items.getLastRow();
+r = call({ action: 'set', code: '0444444444444', count: 3 });
+expect('set on unknown code refused, nothing created', !r.ok && items.getLastRow() === nRows, r);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
 process.exit(fails ? 1 : 0);

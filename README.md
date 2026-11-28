@@ -4,7 +4,7 @@ A phone web app (PWA) that scans grocery barcodes into a Google Sheet. It opens 
 
 | Tab | What it does |
 |---|---|
-| **Stock** | What's aboard. Search by name, brand, locker or category ("jam", "floor"). Searching also shows items you've run out of, marked OUT. Works offline from the last saved list |
+| **Stock** | What's aboard. Search by name, brand, locker or category ("jam", "floor"). Searching also shows items you've run out of, marked OUT. Works offline from the last saved list. **Tap an item** to open it: **−** uses one, **+** adds one, tap the **number** to correct the count (✓ save, ✕ cancel) |
 | **Add** | Stow items: pick the locker, scan, set quantity |
 | **Use** | Take one out. One scan = −1, nothing else to tap |
 | **Wish** | Put it on the shopping wishlist |
@@ -65,7 +65,9 @@ Install from the Home Screen icon *before* scanning the setup code: iOS keeps th
 
 ## 5. Updating the app later
 
-**v0.2.0 (Stock tab) needs the backend updated too.** Paste the new `apps-script/Code.gs` and deploy a new version, or the Stock tab will show "Unknown action: inventory".
+**v0.2.0 (Stock tab) and v0.3.0 (editing counts) need the backend updated too.** Paste the new `apps-script/Code.gs` and deploy a new version, or the Stock tab shows "Unknown action".
+
+How Stock-tab changes are recorded: **−** is logged as *use* (same as the Use tab, so it feeds the Plan's usage rates). **+** is logged as *add*. A corrected count is logged as a *stocktake* adjustment: a correction downwards counts as unlogged use in the Plan, the same as a stocktake shortfall. Quick taps are batched: three taps on + within a second send one "+3".
 
 1. Change the files, and bump `VERSION` in **both** `app.js` and `sw.js`.
 2. Push to `main`. The phone picks up the new version the next time the app opens while online. It may take two launches.
