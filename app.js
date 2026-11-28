@@ -3,7 +3,7 @@
 
 import { BarcodeDetector, prepareZXingModule } from './vendor/barcode.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 /* ───────────── small helpers ───────────── */
 
@@ -28,9 +28,9 @@ function normalize(code) {
   return s.toUpperCase();
 }
 
-const ACTION_TAG = { add: 'ADD', remove: 'USE', wish: 'WISH', count: 'COUNT' };
+const ACTION_TAG = { add: 'ADD', remove: 'USE', wish: 'WISH', count: 'COUNT', set: 'FIX' };
 const SCAN_MODES = ['add', 'remove', 'wish', 'count'];
-const ACTION_VERB = { add: 'Add', remove: 'Use', wish: 'Wishlist', count: 'Count' };
+const ACTION_VERB = { add: 'Add', remove: 'Use', wish: 'Wishlist', count: 'Count', set: 'Correct' };
 
 /* ───────────── state ───────────── */
 
@@ -43,6 +43,10 @@ const state = {
 };
 let recent = store.get('recent', []);
 let stock = store.get('stock', { items: [], asOf: null });
+// Stock tab row editing: which row is open, whether its number is being edited,
+// and +/− taps not yet sent (batched so three quick taps become one request).
+const stockUi = { open: null, editing: false, editValue: '' };
+const pending = {};
 const names = store.get('names', {});
 
 const settings = () => store.get('settings', { url: '', key: '' });
@@ -79,7 +83,7 @@ async function api(params, timeoutMs = 20000) {
 }
 // Anything thrown that is NOT a ServerError (fetch TypeError, timeout) means "no connection": queue it.
 
-const reqParams = (r) => ({ action: r.action, code: r.code, qty: r.qty, locker: r.locker,
+const reqParams = (r) => ({ action: r.action, code: r.code, qty: r.qty, count: r.count, locker: r.locker,
   session: r.session, name: r.name, rid: r.rid });
 
 /* ───────────── recent list ───────────── */
@@ -97,6 +101,7 @@ function upsertRecent(entry) {
 
 function describe(req) {
   const n = names[normalize(req.code)] || req.name || req.code;
+  if (req.action === 'set') return `Correct ${n} to ${req.count}`;
   return `${ACTION_VERB[req.action]} ${req.qty > 1 ? req.qty + ' × ' : ''}${n}`;
 }
 
@@ -169,6 +174,7 @@ async function submit(req) {
       upsertRecent({ id: req.recentId, status: 'error', msg: describe(req) + ' — ' + err.message });
       toast(err.message, 'bad');
       beep('bad');
+      if (state.mode === 'stock') refreshStock();
     } else {
       enqueue(req);
       upsertRecent({ id: req.recentId, status: 'queued', msg: describe(req) });
@@ -193,6 +199,7 @@ function handleReply(req, reply, live) {
   }
   upsertRecent({ id: req.recentId, status: 'error', msg: reply.message || 'Failed' });
   if (live) { toast(reply.message || 'Failed', 'bad'); beep('bad'); }
+  if (state.mode === 'stock') refreshStock();
   return 'error';
 }
 
@@ -291,6 +298,11 @@ function renderMode() {
 
 function setMode(m) {
   const wasStock = state.mode === 'stock';
+  if (wasStock && m !== 'stock') {
+    Object.keys(pending).forEach(sendPending);
+    stockUi.open = null;
+    stockUi.editing = false;
+  }
   state.mode = m;
   lastCode = ''; // an item already in view should count in the new mode
   renderMode();
@@ -311,6 +323,7 @@ async function refreshStock() {
     const r = await api({ action: 'inventory' });
     if (r.ok && Array.isArray(r.items)) {
       stock = { items: r.items, asOf: r.asOf || new Date().toISOString(), offline: false };
+      for (const it of stock.items) if (pending[it.code]) it.onHand += pending[it.code].delta;
       store.set('stock', stock);
       for (const it of r.items) names[it.code] = it.name;
       store.set('names', names);
@@ -327,8 +340,56 @@ function patchStock(code, onHand) {
   if (typeof onHand !== 'number') return;
   const it = stock.items.find((x) => x.code === normalize(code));
   if (!it) return;
-  it.onHand = onHand;
+  it.onHand = onHand + (pending[it.code] ? pending[it.code].delta : 0);
   store.set('stock', stock);
+  if (state.mode === 'stock' && !stockUi.editing) renderStock();
+}
+
+// + / − on an open Stock row: change the number now, send after a short pause.
+function bump(it, d) {
+  if (d < 0 && it.onHand <= 0) return;
+  it.onHand += d;
+  const p = (pending[it.code] ||= { delta: 0, timer: 0 });
+  p.delta += d;
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => sendPending(it.code), 900);
+  store.set('stock', stock);
+  renderStock();
+}
+
+function sendPending(code) {
+  const p = pending[code];
+  if (!p) return;
+  clearTimeout(p.timer);
+  delete pending[code];
+  if (p.delta > 0) submit({ action: 'add', code, qty: p.delta });
+  else if (p.delta < 0) submit({ action: 'remove', code, qty: -p.delta }); // counts as use in the Plan
+}
+
+function startEdit(it) {
+  sendPending(it.code);
+  stockUi.editing = true;
+  stockUi.editValue = String(it.onHand);
+  renderStock();
+}
+
+function confirmEdit(it) {
+  const raw = String(stockUi.editValue).trim();
+  const n = Number(raw);
+  if (raw === '' || !Number.isInteger(n) || n < 0) { toast('Enter a whole number, 0 or more', 'bad'); return; }
+  stockUi.editing = false;
+  if (n !== it.onHand) {
+    it.onHand = n;
+    store.set('stock', stock);
+    submit({ action: 'set', code: it.code, count: n });
+  }
+  renderStock();
+}
+
+function toggleRow(code) {
+  if (stockUi.editing) return; // finish or cancel the edit first
+  stockUi.open = stockUi.open === code ? null : code;
+  renderStock();
 }
 
 function renderStock() {
@@ -338,14 +399,15 @@ function renderStock() {
 
   const terms = $('stockSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const showEmpty = $('stockShowEmpty').checked || terms.length > 0; // a search also shows what we're out of
+  const inStock = (it) => it.onHand > 0 || it.code === stockUi.open; // the open row never jumps away
   const matches = stock.items
-    .filter((it) => showEmpty || it.onHand > 0)
+    .filter((it) => showEmpty || inStock(it))
     .filter((it) => {
       if (!terms.length) return true;
       const hay = [it.label, it.name, it.brand, it.category, it.lockers.join(' '), it.code].join(' ').toLowerCase();
       return terms.every((t) => hay.includes(t));
     })
-    .sort((a, b) => (b.onHand > 0) - (a.onHand > 0) || a.label.localeCompare(b.label));
+    .sort((a, b) => inStock(b) - inStock(a) || a.label.localeCompare(b.label));
 
   const aboard = stock.items.filter((it) => it.onHand > 0);
   const when = stock.asOf ? new Date(stock.asOf).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -360,8 +422,11 @@ function renderStock() {
 
   for (const it of matches) {
     const li = document.createElement('li');
-    if (it.onHand <= 0) li.className = 'out';
+    li.dataset.code = it.code;
+    if (it.onHand <= 0) li.classList.add('out');
     const left = document.createElement('div');
+    left.className = 'info';
+    left.onclick = () => toggleRow(it.code);
     const name = document.createElement('div');
     name.className = 'name';
     name.textContent = it.label;
@@ -371,12 +436,58 @@ function renderStock() {
     meta.className = 'meta';
     meta.textContent = [it.lockers.join(', ') || 'no locker set', it.category].filter(Boolean).join(' · ');
     left.append(name, meta);
-    const qty = document.createElement('div');
-    qty.className = 'qty';
-    qty.textContent = it.onHand;
-    li.append(left, qty);
+
+    if (it.code !== stockUi.open) {
+      const qty = document.createElement('div');
+      qty.className = 'qty';
+      qty.textContent = it.onHand;
+      qty.onclick = () => toggleRow(it.code);
+      li.append(left, qty);
+      ul.append(li);
+      continue;
+    }
+
+    // Open row: [count] [name] [− +], or while editing: [input] [name] [✓ ✗]
+    li.classList.add('open');
+    const controls = document.createElement('div');
+    controls.className = 'controls';
+    let qty;
+    if (stockUi.editing) {
+      qty = document.createElement('input');
+      qty.className = 'qty-input';
+      qty.type = 'number';
+      qty.inputMode = 'numeric';
+      qty.min = '0';
+      qty.value = stockUi.editValue;
+      qty.setAttribute('aria-label', 'Correct count');
+      qty.oninput = (e) => (stockUi.editValue = e.target.value);
+      qty.onkeydown = (e) => {
+        if (e.key === 'Enter') confirmEdit(it);
+        if (e.key === 'Escape') { stockUi.editing = false; renderStock(); }
+      };
+      controls.append(
+        btn('✓', 'ok', 'Save count', () => confirmEdit(it)),
+        btn('✕', 'cancel', 'Cancel', () => { stockUi.editing = false; renderStock(); }));
+      setTimeout(() => { qty.focus(); qty.select(); }, 0);
+    } else {
+      qty = btn(String(it.onHand), 'qty-btn', 'Edit count', () => startEdit(it));
+      const minus = btn('−', 'step', 'Use one', () => bump(it, -1));
+      minus.disabled = it.onHand <= 0;
+      controls.append(minus, btn('+', 'step', 'Add one', () => bump(it, 1)));
+    }
+    li.append(qty, left, controls);
     ul.append(li);
   }
+}
+
+function btn(text, cls, label, onclick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.textContent = text;
+  b.setAttribute('aria-label', label);
+  b.onclick = (e) => { e.stopPropagation(); onclick(); };
+  return b;
 }
 
 function badge(text, cls) {
@@ -638,7 +749,7 @@ $('camera').addEventListener('click', (e) => {
   if (state.setup && e.target !== $('startBtn')) { exitSetupScan(); openSettings(); }
 });
 $('settingsBtn').onclick = openSettings;
-$('stockSearch').addEventListener('input', renderStock);
+$('stockSearch').addEventListener('input', () => { if (!stockUi.editing) stockUi.open = null; renderStock(); });
 $('stockShowEmpty').onchange = renderStock;
 $('stockRefresh').onclick = refreshStock;
 $('scanSetupBtn').onclick = enterSetupScan;
@@ -659,7 +770,7 @@ document.querySelectorAll('.stepper button').forEach((b) => (b.onclick = () => {
 
 window.addEventListener('online', () => flush());
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopCamera(); // saves battery; iOS stops the camera in the background anyway
+  if (document.hidden) { stopCamera(); Object.keys(pending).forEach(sendPending); } // iOS stops the camera in the background anyway
   else { flush(); if (state.mode === 'stock') refreshStock(); }
 });
 setInterval(() => { if (navigator.onLine) flush(); }, 30000);
@@ -678,4 +789,4 @@ if (!configured()) openSettings();
 else { refreshStock(); refreshLockers().catch(() => {}); flush(); }
 
 // Exposed for automated tests only.
-window.__galley = { handleCode, flush, state, onDetected, setMode };
+window.__galley = { handleCode, flush, state, onDetected, setMode, pending };

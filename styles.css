@@ -74,6 +74,22 @@ main { padding: 12px; }
 #stockList .badge.low { background: #fff3cf; color: var(--warn); }
 #stockList .badge.out { background: #ffe1dc; color: var(--bad); }
 #stockList li.out { opacity: .65; }
+#stockList .info { cursor: pointer; min-width: 0; }
+#stockList .qty { cursor: pointer; }
+#stockList li.open { grid-template-columns: auto 1fr auto; border-color: var(--sea); box-shadow: 0 0 0 1px var(--sea); }
+#stockList .qty-btn { font-size: 24px; font-weight: 700; min-width: 56px; padding: 8px 10px; background: var(--bg);
+  color: var(--text); border: 1px dashed var(--muted); }
+#stockList .qty-input { width: 76px; font: 700 24px/1 inherit; text-align: center; padding: 8px 6px; border-radius: 10px;
+  border: 2px solid var(--sea); background: var(--bg); color: var(--text); }
+#stockList .qty-input { appearance: textfield; -moz-appearance: textfield; outline: none; }
+#stockList .qty-input::-webkit-inner-spin-button, #stockList .qty-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#stockList .controls { display: flex; gap: 8px; }
+#stockList .controls button { width: 48px; height: 48px; padding: 0; font-size: 26px; line-height: 1; }
+#stockList .step { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+#stockList .step:disabled { opacity: .35; }
+#stockList .ok { background: var(--ok); color: #fff; font-size: 22px; }
+#stockList .cancel { background: var(--bg); color: var(--bad); border: 1px solid var(--line); font-size: 22px; }
+#stockList li.out.open { opacity: 1; }
 #stockList li.note { display: block; text-align: center; color: var(--muted); border-style: dashed; }
 .actions { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; }
 .queue-badge { background: #fff3cf; color: var(--warn); padding: 6px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
@@ -87,6 +103,7 @@ main { padding: 12px; }
 .recent .tag.remove { background: #ffe1dc; color: var(--bad); }
 .recent .tag.wish { background: #fff3cf; color: var(--warn); }
 .recent .tag.count { background: #dcebf6; color: var(--sea); }
+.recent .tag.set { background: #e8e1f5; color: #5b3e96; }
 .recent .msg { font-size: 15px; }
 .recent .meta { font-size: 12px; color: var(--muted); }
 .recent li.queued { opacity: .7; }

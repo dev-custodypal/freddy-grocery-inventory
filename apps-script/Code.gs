@@ -4,6 +4,7 @@
  * One file. Paste into Extensions → Apps Script, run setup(), then deploy as a Web app.
  * The iPhone Shortcut calls the web app URL with:
  *   ?key=API_KEY&action=lockers   → { ok, lockers: ["Floor", "Saloon seat", ...] }
+ *   ?key=API_KEY&action=set&code=BARCODE&count=N   → correct On Hand to N (logged as a stocktake adjustment)
  *   ?key=API_KEY&action=inventory → { ok, items: [{ code, name, brand, size, label, category,
  *                                      onHand, min, lockers: [...] }], asOf }
  *   ?key=API_KEY&action=add|remove|wish|count|ping&code=BARCODE&qty=1&locker=...&session=YYYY-MM-DD&name=...
@@ -32,7 +33,7 @@ const HEADERS = {
 const I = { BARCODE: 0, NAME: 1, BRAND: 2, SIZE: 3, CATEGORY: 4, ONHAND: 5, MIN: 6,
             EST: 7, LOCKER: 8, UPDATED: 9, NOTES: 10 };
 
-const ACTIONS = ['add', 'remove', 'wish', 'count'];
+const ACTIONS = ['add', 'remove', 'wish', 'count', 'set'];
 
 /* ───────────────────────── Setup & menu ───────────────────────── */
 
@@ -180,6 +181,9 @@ function route_(p) {
     return { ok: false, status: 'error',
              message: 'Locker "' + locker + '" is not in the Lockers tab. Add it there first.' };
   }
+  if (action === 'set' && findRow_(sheet_(TABS.ITEMS), code) < 0) {
+    return { ok: false, status: 'error', message: 'Not in the inventory: ' + code };
+  }
   const ctx = getItem_(code, name, locker);
   if (!ctx) {
     return { ok: false, status: 'unknown', code: code,
@@ -190,6 +194,7 @@ function route_(p) {
     case 'remove': return doRemove_(ctx, qty);
     case 'wish':   return doWish_(ctx, qty);
     case 'count':  return doCount_(ctx, qty, locker, p.session);
+    case 'set':    return doSet_(ctx, p.count);
   }
 }
 
@@ -235,6 +240,27 @@ function doWish_(ctx, qty) {
   }
   return ok_(ctx, num_(ctx.values[I.ONHAND]),
              '★ ' + label_(ctx) + ' on wishlist (' + total + ') · ' + num_(ctx.values[I.ONHAND]) + ' aboard');
+}
+
+// Manual correction from the phone's Stock tab. Logged like a stocktake adjustment, so a
+// correction downwards counts as unlogged use in the Plan, same as a stocktake shortfall.
+function doSet_(ctx, count) {
+  const n = Number(count);
+  if (String(count == null ? '' : count).trim() === '' || !isFinite(n) || n < 0) {
+    return { ok: false, status: 'error', message: 'Count must be 0 or more' };
+  }
+  const after = Math.round(n);
+  const before = num_(ctx.values[I.ONHAND]);
+  if (after === before) return ok_(ctx, after, describe_(ctx.values) + ': already ' + after);
+  setOnHand_(ctx, after);
+  log_(ctx, 'stocktake', after - before, after, 'manual correction');
+  let msg = describe_(ctx.values) + ': ' + before + ' → ' + after;
+  const min = num_(ctx.values[I.MIN]);
+  if (min > 0 && after <= min && openWishRow_(ctx.code) < 0) {
+    addWish_(ctx, Math.max(1, 2 * min - after), 'auto: low stock');
+    msg += ' · LOW, added to wishlist';
+  }
+  return ok_(ctx, after, msg);
 }
 
 function doCount_(ctx, qty, locker, session) {
