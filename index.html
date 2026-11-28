@@ -17,6 +17,7 @@
 <body>
   <header class="top">
     <nav class="modes" role="tablist" aria-label="Mode">
+      <button data-mode="stock" role="tab">Stock</button>
       <button data-mode="add" role="tab">Add</button>
       <button data-mode="remove" role="tab">Use</button>
       <button data-mode="wish" role="tab">Wish</button>
@@ -31,6 +32,20 @@
   </div>
 
   <main>
+    <section class="stock" id="stockView" hidden>
+      <div class="search">
+        <input id="stockSearch" type="search" placeholder="Search: jam, rice, floor…" autocomplete="off"
+               autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
+      </div>
+      <div class="stock-bar">
+        <span id="stockSummary" class="muted"></span>
+        <button id="stockRefresh" class="link" aria-label="Refresh">↻ Refresh</button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="stockShowEmpty"> Show items we're out of</label>
+      <ul id="stockList"></ul>
+    </section>
+
+    <div id="scanView">
     <section class="camera" id="camera">
       <video id="video" playsinline muted autoplay></video>
       <div class="frame" aria-hidden="true"></div>
@@ -47,6 +62,7 @@
       <h2>Recent</h2>
       <ul id="recentList"></ul>
     </section>
+    </div>
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

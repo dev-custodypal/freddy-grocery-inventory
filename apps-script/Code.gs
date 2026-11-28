@@ -4,6 +4,8 @@
  * One file. Paste into Extensions → Apps Script, run setup(), then deploy as a Web app.
  * The iPhone Shortcut calls the web app URL with:
  *   ?key=API_KEY&action=lockers   → { ok, lockers: ["Floor", "Saloon seat", ...] }
+ *   ?key=API_KEY&action=inventory → { ok, items: [{ code, name, brand, size, label, category,
+ *                                      onHand, min, lockers: [...] }], asOf }
  *   ?key=API_KEY&action=add|remove|wish|count|ping&code=BARCODE&qty=1&locker=...&session=YYYY-MM-DD&name=...
  * Every response is JSON: { ok, status, message, name, onHand }.
  * Optional &rid=<unique id>: a retried request with the same rid (e.g. from the phone's offline
@@ -165,6 +167,7 @@ function route_(p) {
     const list = lockerList_();
     return { ok: true, status: 'ok', lockers: list, message: list.length + ' lockers' };
   }
+  if (action === 'inventory') return inventory_();
   if (ACTIONS.indexOf(action) < 0) return { ok: false, status: 'error', message: 'Unknown action: ' + action };
 
   const code = normalize_(p.code);
@@ -304,6 +307,27 @@ function setLocker_(ctx, locker) {
   ctx.sh.getRange(ctx.row, I.LOCKER + 1).setValue(joined);
   ctx.values[I.LOCKER] = joined;
   return list.length > 1;
+}
+
+/* ───────────────────────── Inventory (phone Stock tab) ───────────────────────── */
+
+// Every catalogue item, sorted by name. The phone filters and searches locally.
+function inventory_() {
+  const items = itemsData_().map(function (r) {
+    return {
+      code: normalize_(r[I.BARCODE]),
+      name: String(r[I.NAME] || '').trim(),
+      brand: String(r[I.BRAND] || '').trim(),
+      size: String(r[I.SIZE] || '').trim(),
+      label: describe_(r),
+      category: String(r[I.CATEGORY] || '').trim(),
+      onHand: num_(r[I.ONHAND]),
+      min: num_(r[I.MIN]),
+      lockers: lockersOf_(r[I.LOCKER])
+    };
+  }).sort(function (a, b) { return a.label.localeCompare(b.label); });
+  return { ok: true, status: 'ok', items: items, asOf: new Date().toISOString(),
+           message: items.length + ' items' };
 }
 
 /* ───────────────────────── Lockers ───────────────────────── */

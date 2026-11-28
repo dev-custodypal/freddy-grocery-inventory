@@ -1,9 +1,10 @@
 # Galley Scan — Freddy grocery inventory
 
-A phone web app (PWA) that scans grocery barcodes into a Google Sheet. Four modes:
+A phone web app (PWA) that scans grocery barcodes into a Google Sheet. It opens on **Stock**, then four scanning modes:
 
-| Mode | What a scan does |
+| Tab | What it does |
 |---|---|
+| **Stock** | What's aboard. Search by name, brand, locker or category ("jam", "floor"). Searching also shows items you've run out of, marked OUT. Works offline from the last saved list |
 | **Add** | Stow items: pick the locker, scan, set quantity |
 | **Use** | Take one out. One scan = −1, nothing else to tap |
 | **Wish** | Put it on the shopping wishlist |
@@ -63,6 +64,8 @@ Install from the Home Screen icon *before* scanning the setup code: iOS keeps th
 - If a scan is retried after a dropped connection, the Sheet only applies it once.
 
 ## 5. Updating the app later
+
+**v0.2.0 (Stock tab) needs the backend updated too.** Paste the new `apps-script/Code.gs` and deploy a new version, or the Stock tab will show "Unknown action: inventory".
 
 1. Change the files, and bump `VERSION` in **both** `app.js` and `sw.js`.
 2. Push to `main`. The phone picks up the new version the next time the app opens while online. It may take two launches.
