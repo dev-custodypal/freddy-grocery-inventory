@@ -132,5 +132,13 @@ const html = ctx.setupQrHtml_(props.WEB_APP_URL, props.API_KEY);
 expect('setup QR renders svg', /<svg[\s\S]*<\/svg>/.test(html) && html.includes('AKfyTEST'), html.slice(0, 200));
 const qr = ctx.qrcode(0, 'M'); qr.addData(JSON.stringify({ t: 'freddy-grocery', u: props.WEB_APP_URL, k: props.API_KEY })); qr.make();
 expect('QR module count sane', qr.getModuleCount() >= 25, qr.getModuleCount());
+// inventory (Stock tab)
+r = call({ action: 'inventory' });
+const pen = r.items && r.items.find(x => x.code === '0012345678905');
+expect('inventory returns items', r.ok && r.items.length === items.getLastRow() - 1, r.items && r.items.length);
+expect('inventory item shape', pen && pen.label === 'Barilla Penne 500 g' && typeof pen.onHand === 'number' && Array.isArray(pen.lockers), pen);
+expect('inventory sorted by label', r.items.every((x, i, arr) => i === 0 || arr[i - 1].label.localeCompare(x.label) <= 0));
+const milk = r.items.find(x => x.code === 'MILK');
+expect('inventory lockers split', milk && milk.lockers.join('|') === 'Saloon seat|Floor', milk);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
 process.exit(fails ? 1 : 0);

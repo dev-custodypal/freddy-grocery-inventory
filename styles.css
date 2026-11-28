@@ -34,8 +34,8 @@ button:active { transform: scale(0.97); }
 .small { font-size: 12px; }
 
 .top { display: flex; gap: 8px; align-items: center; padding: 10px 12px 6px; background: var(--navy); }
-.modes { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); background: rgba(255,255,255,0.12); border-radius: 12px; padding: 3px; }
-.modes button { background: transparent; color: #cfe0ee; padding: 10px 0; border-radius: 9px; font-weight: 600; }
+.modes { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); background: rgba(255,255,255,0.12); border-radius: 12px; padding: 3px; }
+.modes button { background: transparent; color: #cfe0ee; padding: 10px 0; border-radius: 9px; font-weight: 600; font-size: 15px; }
 .modes button[aria-selected="true"] { background: #fff; color: var(--navy); }
 .modes button[data-mode="remove"][aria-selected="true"] { background: #ffe1dc; color: var(--bad); }
 .modes button[data-mode="wish"][aria-selected="true"] { background: #fff3cf; color: var(--warn); }
@@ -57,6 +57,24 @@ main { padding: 12px; }
 .start-overlay { position: absolute; inset: 0; background: rgba(15,42,68,0.88); color: #fff; font-size: 20px; font-weight: 600; border-radius: 0; }
 .start-overlay[hidden] { display: none; }
 
+#scanView[hidden], .stock[hidden] { display: none; }
+.search input { width: 100%; font: inherit; font-size: 17px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); }
+.stock-bar { display: flex; justify-content: space-between; align-items: center; margin: 8px 2px 0; font-size: 14px; }
+.stock-bar .muted { margin: 0; }
+.link { background: none; color: var(--sea); padding: 6px 4px; font-weight: 600; font-size: 14px; }
+.toggle { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); margin: 6px 2px 10px; }
+#stockList { list-style: none; margin: 0; padding: 0; }
+#stockList li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
+  display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+#stockList .name { font-size: 16px; font-weight: 600; }
+#stockList .meta { font-size: 13px; color: var(--muted); }
+#stockList .qty { font-size: 24px; font-weight: 700; min-width: 2ch; text-align: right; }
+#stockList .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; }
+#stockList .badge.low { background: #fff3cf; color: var(--warn); }
+#stockList .badge.out { background: #ffe1dc; color: var(--bad); }
+#stockList li.out { opacity: .65; }
+#stockList li.note { display: block; text-align: center; color: var(--muted); border-style: dashed; }
 .actions { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; }
 .queue-badge { background: #fff3cf; color: var(--warn); padding: 6px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
 

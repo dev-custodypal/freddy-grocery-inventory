@@ -3,7 +3,7 @@
 
 import { BarcodeDetector, prepareZXingModule } from './vendor/barcode.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 /* ───────────── small helpers ───────────── */
 
@@ -29,18 +29,20 @@ function normalize(code) {
 }
 
 const ACTION_TAG = { add: 'ADD', remove: 'USE', wish: 'WISH', count: 'COUNT' };
+const SCAN_MODES = ['add', 'remove', 'wish', 'count'];
 const ACTION_VERB = { add: 'Add', remove: 'Use', wish: 'Wishlist', count: 'Count' };
 
 /* ───────────── state ───────────── */
 
 const state = {
-  mode: store.get('mode', 'add'),
+  mode: 'stock',           // always open on the Stock tab
   locker: store.get('locker', ''),
   lockers: store.get('lockers', []),
   setup: false,          // scanning a setup QR instead of products
   sheetOpen: false,
 };
 let recent = store.get('recent', []);
+let stock = store.get('stock', { items: [], asOf: null });
 const names = store.get('names', {});
 
 const settings = () => store.get('settings', { url: '', key: '' });
@@ -184,6 +186,7 @@ function handleReply(req, reply, live) {
   }
   if (reply.ok) {
     if (reply.name) { names[normalize(req.code)] = reply.name; store.set('names', names); }
+    patchStock(req.code, reply.onHand);
     upsertRecent({ id: req.recentId, status: 'ok', msg: reply.message, req: undefined });
     if (live) { toast(reply.message, /LOW|off/.test(reply.message) ? 'warn' : ''); beep('ok'); }
     return 'ok';
@@ -268,6 +271,9 @@ const lockerRelevant = () => state.mode === 'add' || state.mode === 'count';
 function renderMode() {
   document.querySelectorAll('.modes button').forEach((b) =>
     b.setAttribute('aria-selected', String(b.dataset.mode === state.mode)));
+  const isStock = state.mode === 'stock';
+  $('stockView').hidden = !isStock;
+  $('scanView').hidden = isStock;
   const bar = $('lockerBar');
   bar.hidden = !lockerRelevant();
   bar.classList.remove('needs');
@@ -284,10 +290,100 @@ function renderMode() {
 }
 
 function setMode(m) {
+  const wasStock = state.mode === 'stock';
   state.mode = m;
   lastCode = ''; // an item already in view should count in the new mode
-  store.set('mode', m);
   renderMode();
+  if (m === 'stock') {
+    stopCamera();
+    refreshStock();
+  } else if (wasStock) {
+    $('startBtn').hidden = false;
+  }
+}
+
+/* ───────────── Stock tab ───────────── */
+
+async function refreshStock() {
+  if (!configured()) { renderStock(); return; }
+  $('stockSummary').textContent = 'Updating…';
+  try {
+    const r = await api({ action: 'inventory' });
+    if (r.ok && Array.isArray(r.items)) {
+      stock = { items: r.items, asOf: r.asOf || new Date().toISOString(), offline: false };
+      store.set('stock', stock);
+      for (const it of r.items) names[it.code] = it.name;
+      store.set('names', names);
+    }
+  } catch (err) {
+    stock.offline = true;
+    if (err instanceof ServerError) toast(err.message, 'bad');
+  }
+  renderStock();
+}
+
+// After a scan, update the cached list so Stock is right even before the next refresh.
+function patchStock(code, onHand) {
+  if (typeof onHand !== 'number') return;
+  const it = stock.items.find((x) => x.code === normalize(code));
+  if (!it) return;
+  it.onHand = onHand;
+  store.set('stock', stock);
+}
+
+function renderStock() {
+  const ul = $('stockList');
+  ul.replaceChildren();
+  const note = (text) => { const li = document.createElement('li'); li.className = 'note'; li.textContent = text; ul.append(li); };
+
+  const terms = $('stockSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const showEmpty = $('stockShowEmpty').checked || terms.length > 0; // a search also shows what we're out of
+  const matches = stock.items
+    .filter((it) => showEmpty || it.onHand > 0)
+    .filter((it) => {
+      if (!terms.length) return true;
+      const hay = [it.label, it.name, it.brand, it.category, it.lockers.join(' '), it.code].join(' ').toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    })
+    .sort((a, b) => (b.onHand > 0) - (a.onHand > 0) || a.label.localeCompare(b.label));
+
+  const aboard = stock.items.filter((it) => it.onHand > 0);
+  const when = stock.asOf ? new Date(stock.asOf).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  $('stockSummary').textContent = !stock.asOf ? '' : terms.length
+    ? `${matches.length} match${matches.length === 1 ? '' : 'es'}`
+    : `${aboard.length} item${aboard.length === 1 ? '' : 's'} aboard` + (stock.offline ? ` · offline, list from ${when}` : ` · updated ${when}`);
+
+  if (!configured()) return note('Set up the connection in ⚙︎ first.');
+  if (!stock.asOf) return note(stock.offline ? 'No connection, and no saved list yet.' : 'Loading…');
+  if (!stock.items.length) return note('Nothing in the inventory yet. Scan things in with Add.');
+  if (!matches.length) return note(terms.length ? `No "${terms.join(' ')}" in the inventory.` : 'Nothing aboard. Tick "Show items we\'re out of" to see everything.');
+
+  for (const it of matches) {
+    const li = document.createElement('li');
+    if (it.onHand <= 0) li.className = 'out';
+    const left = document.createElement('div');
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = it.label;
+    if (it.onHand <= 0) name.append(badge('OUT', 'out'));
+    else if (it.min > 0 && it.onHand <= it.min) name.append(badge('LOW', 'low'));
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = [it.lockers.join(', ') || 'no locker set', it.category].filter(Boolean).join(' · ');
+    left.append(name, meta);
+    const qty = document.createElement('div');
+    qty.className = 'qty';
+    qty.textContent = it.onHand;
+    li.append(left, qty);
+    ul.append(li);
+  }
+}
+
+function badge(text, cls) {
+  const b = document.createElement('span');
+  b.className = 'badge ' + cls;
+  b.textContent = text;
+  return b;
 }
 
 async function refreshLockers() {
@@ -432,7 +528,7 @@ function saveSettingsFromForm() {
   const s = settings();
   if (url !== s.url || key !== s.key) {
     store.set('settings', { url, key });
-    if (url && key) refreshLockers().catch(() => {});
+    if (url && key) { refreshLockers().catch(() => {}); refreshStock(); }
   }
 }
 
@@ -461,6 +557,7 @@ async function testConnection() {
 
 function enterSetupScan() {
   $('settingsSheet').close('setup');
+  if (state.mode === 'stock') setMode('add');
   state.setup = true;
   $('camera').classList.add('setup');
   lastCode = '';
@@ -484,6 +581,7 @@ function handleSetupCode(raw) {
   }
   store.set('settings', { url: d.u, key: d.k });
   exitSetupScan();
+  refreshStock();
   beep('ok');
   toast('Setup saved ✓');
   openSettings();
@@ -540,6 +638,9 @@ $('camera').addEventListener('click', (e) => {
   if (state.setup && e.target !== $('startBtn')) { exitSetupScan(); openSettings(); }
 });
 $('settingsBtn').onclick = openSettings;
+$('stockSearch').addEventListener('input', renderStock);
+$('stockShowEmpty').onchange = renderStock;
+$('stockRefresh').onclick = refreshStock;
 $('scanSetupBtn').onclick = enterSetupScan;
 $('testBtn').onclick = testConnection;
 $('flushBtn').onclick = () => flush({ announce: true });
@@ -559,7 +660,7 @@ document.querySelectorAll('.stepper button').forEach((b) => (b.onclick = () => {
 window.addEventListener('online', () => flush());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopCamera(); // saves battery; iOS stops the camera in the background anyway
-  else flush();
+  else { flush(); if (state.mode === 'stock') refreshStock(); }
 });
 setInterval(() => { if (navigator.onLine) flush(); }, 30000);
 
@@ -572,8 +673,9 @@ if ('serviceWorker' in navigator) {
 renderMode();
 renderRecent();
 renderQueue();
+renderStock();
 if (!configured()) openSettings();
-else { refreshLockers().catch(() => {}); flush(); }
+else { refreshStock(); refreshLockers().catch(() => {}); flush(); }
 
 // Exposed for automated tests only.
-window.__galley = { handleCode, flush, state, onDetected };
+window.__galley = { handleCode, flush, state, onDetected, setMode };
