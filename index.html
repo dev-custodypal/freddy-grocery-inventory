@@ -124,6 +124,13 @@
         <button type="button" class="secondary" id="flushBtn">Send queued</button>
       </div>
       <p class="status" id="settingsStatus"></p>
+      <label>Sound when a barcode is read
+        <select id="soundSelect">
+          <option value="normal">Ding (silent switch mutes it)</option>
+          <option value="loud">Ding, even on silent</option>
+          <option value="off">No sound</option>
+        </select>
+      </label>
       <div class="row">
         <button value="close" class="primary">Done</button>
         <button type="button" class="secondary" id="clearRecentBtn">Clear recent</button>

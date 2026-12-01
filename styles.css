@@ -124,6 +124,8 @@ main { padding: 12px; }
 .sheet-mode { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; color: var(--sea); }
 .sheet input[type=text], .sheet input[type=url] { width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); margin: 6px 0 12px; }
+.sheet select { width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); margin: 6px 0 12px; }
 .sheet label { display: block; font-size: 14px; color: var(--muted); margin-top: 8px; }
 .row { display: flex; flex-direction: row-reverse; gap: 10px; margin-top: 8px; }
 .row > button { flex: 1; }

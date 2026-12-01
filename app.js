@@ -3,7 +3,7 @@
 
 import { BarcodeDetector, prepareZXingModule } from './vendor/barcode.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 /* ───────────── small helpers ───────────── */
 
@@ -194,7 +194,7 @@ function handleReply(req, reply, live) {
     if (reply.name) { names[normalize(req.code)] = reply.name; store.set('names', names); }
     patchStock(req.code, reply.onHand);
     upsertRecent({ id: req.recentId, status: 'ok', msg: reply.message, req: undefined });
-    if (live) { toast(reply.message, /LOW|off/.test(reply.message) ? 'warn' : ''); beep('ok'); }
+    if (live) toast(reply.message, /LOW|off/.test(reply.message) ? 'warn' : '');
     return 'ok';
   }
   upsertRecent({ id: req.recentId, status: 'error', msg: reply.message || 'Failed' });
@@ -614,6 +614,7 @@ function onDetected(raw) {
   lastSeenAt = now;
   if (repeat) return;
   lastCode = raw;
+  ding(); // straight away, before anything goes to the server
   const cam = $('camera');
   cam.classList.add('hit');
   setTimeout(() => cam.classList.remove('hit'), 300);
@@ -693,7 +694,6 @@ function handleSetupCode(raw) {
   store.set('settings', { url: d.u, key: d.k });
   exitSetupScan();
   refreshStock();
-  beep('ok');
   toast('Setup saved ✓');
   openSettings();
   testConnection();
@@ -710,16 +710,62 @@ function toast(text, kind = '') {
   toastTimer = setTimeout(() => (t.className = 'toast ' + kind), kind === 'bad' ? 5000 : 2800);
 }
 
+/* Sound. iOS only allows web audio after a tap, so the first tap anywhere "unlocks" it.
+   Settings → Sound: off / normal (obeys the silent switch) / even on silent. */
 let audio = null;
+const soundLog = []; // last few sounds played, for tests
+const soundMode = () => store.get('sound', 'normal');
+
+function applyAudioSession() {
+  // Safari 16.4+: 'playback' plays through the silent switch; 'auto' obeys it.
+  try { if (navigator.audioSession) navigator.audioSession.type = soundMode() === 'loud' ? 'playback' : 'auto'; } catch { /* unsupported */ }
+}
+
 function unlockAudio() {
   try {
+    applyAudioSession();
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
+    if (audio.state !== 'running') audio.resume();
+    // A silent blip inside the tap is what actually unlocks audio on older iOS.
+    const b = audio.createBuffer(1, 1, 22050);
+    const src = audio.createBufferSource();
+    src.buffer = b;
+    src.connect(audio.destination);
+    src.start(0);
   } catch { audio = null; }
 }
+
+function readyAudio() {
+  if (soundMode() === 'off' || !audio) return false;
+  if (audio.state !== 'running') audio.resume(); // iOS suspends it after calls, Siri, backgrounding
+  return true;
+}
+
+// A short bell: bright fundamental plus two quieter overtones, quick strike, ~0.6 s ring.
+function ding() {
+  soundLog.push('ding'); if (soundLog.length > 20) soundLog.shift();
+  if (navigator.vibrate) navigator.vibrate(30);
+  if (!readyAudio()) return;
+  const t = audio.currentTime + 0.01;
+  for (const [f, vol, len] of [[1318.5, 0.32, 0.6], [2637, 0.12, 0.35], [3955, 0.05, 0.2]]) {
+    const o = audio.createOscillator();
+    const g = audio.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(audio.destination);
+    o.start(t);
+    o.stop(t + len + 0.05);
+  }
+}
+
+// Problem sounds: 'warn' (two short mid tones: queued, needs a name, pick a locker) and 'bad' (low buzz: failed).
 function beep(kind) {
+  soundLog.push(kind); if (soundLog.length > 20) soundLog.shift();
   if (navigator.vibrate) navigator.vibrate(kind === 'ok' ? 40 : [60, 40, 60]);
-  if (!audio) return;
+  if (!readyAudio()) return;
   const tones = { ok: [[1046, 0.07]], warn: [[660, 0.09], [660, 0.09]], bad: [[220, 0.25]] }[kind] || [];
   let t = audio.currentTime;
   for (const [f, d] of tones) {
@@ -745,6 +791,14 @@ $('lockerSelect').onchange = (e) => {
   $('lockerBar').classList.remove('needs');
 };
 $('startBtn').onclick = startCamera;
+document.addEventListener('pointerdown', unlockAudio, { capture: true });
+$('soundSelect').value = soundMode();
+$('soundSelect').onchange = (e) => {
+  store.set('sound', e.target.value);
+  applyAudioSession();
+  unlockAudio();
+  ding(); // let them hear it
+};
 $('camera').addEventListener('click', (e) => {
   if (state.setup && e.target !== $('startBtn')) { exitSetupScan(); openSettings(); }
 });
@@ -789,4 +843,4 @@ if (!configured()) openSettings();
 else { refreshStock(); refreshLockers().catch(() => {}); flush(); }
 
 // Exposed for automated tests only.
-window.__galley = { handleCode, flush, state, onDetected, setMode, pending };
+window.__galley = { handleCode, flush, state, onDetected, setMode, pending, soundLog };
