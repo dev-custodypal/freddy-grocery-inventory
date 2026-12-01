@@ -56,7 +56,8 @@ Install from the Home Screen icon *before* scanning the setup code: iOS keeps th
 
 ## 4. Using it
 
-- Tap the camera area to start. Hold a barcode inside the frame. It beeps when read.
+- Tap the camera area to start. Hold a barcode inside the frame. It **dings** the moment the barcode is read. A double tone means "look at the screen" (queued, needs a name, pick a locker); a low buzz means it failed.
+- **Settings → Sound**: *Ding* (default, the silent switch mutes it), *Ding, even on silent*, or *No sound*. "Even on silent" may pause music playing on the phone while it dings.
 - A barcode reads once, then must leave the frame before it can count again. In **Use** mode, take one can away and bring the next.
 - **⌨︎ Type a code** for items without a barcode: use your own code like `RICE-BULK`.
 - **Recent** shows the last 30 scans. *Name it* appears for unknown barcodes scanned while offline.
